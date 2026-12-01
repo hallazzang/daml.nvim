@@ -159,7 +159,7 @@ local function set_lines(buf, lines)
   vim.bo[buf].modifiable = false
 end
 
-function M.show(title, uri, client_id)
+function M.show(title, uri, client_id, src)
   local buf = bufs[uri]
   if buf and vim.api.nvim_buf_is_valid(buf) then
     local win = vim.fn.bufwinid(buf)
@@ -172,6 +172,7 @@ function M.show(title, uri, client_id)
     return
   end
 
+  src = src or vim.api.nvim_get_current_buf()
   buf = vim.api.nvim_create_buf(false, true)
   bufs[uri], clients[uri] = buf, client_id
   vim.api.nvim_buf_set_name(buf, title)
@@ -182,10 +183,22 @@ function M.show(title, uri, client_id)
   vim.api.nvim_win_set_buf(0, buf)
   vim.wo.wrap = false
 
+  local close_with_src = vim.api.nvim_create_autocmd('BufUnload', {
+    buffer = src,
+    once = true,
+    callback = function()
+      vim.schedule(function()
+        if require('daml').config.close_with_source and vim.api.nvim_buf_is_valid(buf) then
+          vim.api.nvim_buf_delete(buf, { force = true })
+        end
+      end)
+    end,
+  })
   local client = vim.lsp.get_client_by_id(client_id)
   vim.api.nvim_create_autocmd('BufWipeout', {
     buffer = buf,
     callback = function()
+      pcall(vim.api.nvim_del_autocmd, close_with_src)
       bufs[uri], clients[uri], last[uri], pending[uri] = nil, nil, nil, nil
       if client and not client:is_stopped() then
         client:notify('textDocument/didClose', { textDocument = { uri = uri } })
@@ -271,13 +284,23 @@ function M.open_at_cursor()
     local name_node = node and node:field('name')[1]
     name = name_node and vim.treesitter.get_node_text(name_node, bufnr)
   end
-  for _, item in ipairs(vim.lsp.codelens.get({ bufnr = bufnr })) do
-    local cmd = item.lens.command
-    if name and cmd and cmd.command == 'daml.showResource' and cmd.arguments[1] == 'Script: ' .. name then
-      return M.show(cmd.arguments[1], cmd.arguments[2], item.client_id)
-    end
+  local client = vim.lsp.get_clients({ bufnr = bufnr, name = 'daml' })[1]
+  local function not_found()
+    vim.notify('daml.nvim: no Daml script at the cursor', vim.log.levels.WARN)
   end
-  vim.notify('daml.nvim: no Daml script at the cursor', vim.log.levels.WARN)
+  if not (name and client) then
+    return not_found()
+  end
+  -- The server lists scripts as code lenses.
+  client:request('textDocument/codeLens', { textDocument = { uri = vim.uri_from_bufnr(bufnr) } }, function(_, lenses)
+    for _, lens in ipairs(lenses or {}) do
+      local cmd = lens.command
+      if cmd and cmd.command == 'daml.showResource' and cmd.arguments[1] == 'Script: ' .. name then
+        return M.show(cmd.arguments[1], cmd.arguments[2], client.id, bufnr)
+      end
+    end
+    not_found()
+  end, bufnr)
 end
 
 local group = vim.api.nvim_create_augroup('daml.results', {})
@@ -286,6 +309,33 @@ vim.api.nvim_create_autocmd('InsertLeave', {
   callback = function()
     if require('daml').config.run_scripts == 'change' then
       flush()
+    end
+  end,
+})
+-- With `close_with_source`, don't let results views keep Nvim open after :q.
+vim.api.nvim_create_autocmd('QuitPre', {
+  group = group,
+  callback = function()
+    if not require('daml').config.close_with_source then
+      return
+    end
+    -- Close our views if no regular file window would remain; sidebars handle themselves.
+    local cur = vim.api.nvim_get_current_win()
+    local views, regular = {}, false
+    for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      local b = vim.api.nvim_win_get_buf(w)
+      if vim.tbl_contains(vim.tbl_values(bufs), b) then
+        if w ~= cur then
+          table.insert(views, w)
+        end
+      elseif w ~= cur and vim.bo[b].buftype == '' and vim.api.nvim_win_get_config(w).relative == '' then
+        regular = true
+      end
+    end
+    if not regular then
+      for _, w in ipairs(views) do
+        vim.api.nvim_win_close(w, true)
+      end
     end
   end,
 })

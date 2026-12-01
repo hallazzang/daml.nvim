@@ -38,5 +38,6 @@ vim.keymap.set('n', '<leader>dr', '<Cmd>DamlOpenScriptResults<CR>')
 require('daml').setup({
   indent = true, -- auto-indentation
   run_scripts = 'change', -- update script results on changes (outside insert mode), or on 'save'
+  close_with_source = false, -- close script results with their source buffer, and on :q from it
 })
 ```
