@@ -1,7 +1,8 @@
 # daml.nvim
 
 Minimal [Daml](https://github.com/digital-asset/daml) support for Neovim 0.12+: filetype detection,
-[tree-sitter-daml](https://github.com/hallazzang/tree-sitter-daml) highlighting and a language server config.
+[tree-sitter-daml](https://github.com/hallazzang/tree-sitter-daml) highlighting, auto-indentation and a language
+server config.
 
 ## Install
 
@@ -23,3 +24,11 @@ vim.lsp.enable('daml')
 ```
 
 If the server exits with `Attempted to create a SubIde before initialization!`, run `dpm build --all` once.
+
+## Options
+
+```lua
+require('daml').setup({
+  indent = true, -- auto-indentation
+})
+```
