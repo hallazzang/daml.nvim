@@ -19,5 +19,8 @@ return {
     ['daml/virtualResource/didChange'] = function(_, result)
       require('daml.results').update(result.uri, result.contents)
     end,
+    ['daml/virtualResource/note'] = function(_, result)
+      require('daml.results').note(result.uri, result.note)
+    end,
   },
 }

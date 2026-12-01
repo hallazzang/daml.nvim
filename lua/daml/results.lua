@@ -3,7 +3,8 @@ local M = {}
 local ns = vim.api.nvim_create_namespace('daml.results')
 local bufs = {} -- virtual resource URI -> results buffer
 local clients = {} -- virtual resource URI -> client id
-local subscribed = {} -- virtual resource URIs the server is currently running
+local last = {} -- virtual resource URI -> last rendered result
+local pending = {} -- virtual resource URI -> output held back by `run_scripts`
 
 local span_groups = {
   ['da-hl-keyword'] = 'Keyword',
@@ -122,7 +123,9 @@ local function render(html)
     add_html(out, note)
     add(out, '')
   end
-  local tables, tx = html:match('<div class="table">(.*)<div class="da%-code transaction">(.*)</div>')
+  html = html:gsub('<head>.-</head>', '')
+  local tables = html:match('<div class="table">(.*)<div class="da%-code transaction">')
+  local tx = html:match('<div class="da%-code transaction">(.*)</div>')
   if tables then
     local err = tables:match('^<span class="da%-hl%-error">.-</span>')
     if err then
@@ -133,7 +136,7 @@ local function render(html)
       add_table(out, decode(name), body)
     end
   end
-  add_html(out, tx or html)
+  add_html(out, tx or html:match('<body[^>]*>(.*)</body>') or html)
 
   for row, line in ipairs(out.lines) do
     local s, label = line:match('^()%s*(%u[%l %-]+):%f[%s%z]')
@@ -148,24 +151,6 @@ local function render(html)
     end
   end
   return out
-end
-
-local function subscribe(uri)
-  local client = vim.lsp.get_client_by_id(clients[uri])
-  if client and not subscribed[uri] then
-    subscribed[uri] = true
-    client:notify('textDocument/didOpen', { textDocument = { uri = uri, languageId = '', version = 1, text = '' } })
-  end
-end
-
-local function unsubscribe(uri)
-  local client = vim.lsp.get_client_by_id(clients[uri])
-  if subscribed[uri] then
-    subscribed[uri] = nil
-    if client and not client:is_stopped() then
-      client:notify('textDocument/didClose', { textDocument = { uri = uri } })
-    end
-  end
 end
 
 local function set_lines(buf, lines)
@@ -197,22 +182,26 @@ function M.show(title, uri, client_id)
   vim.api.nvim_win_set_buf(0, buf)
   vim.wo.wrap = false
 
+  local client = vim.lsp.get_client_by_id(client_id)
   vim.api.nvim_create_autocmd('BufWipeout', {
     buffer = buf,
     callback = function()
-      unsubscribe(uri)
-      bufs[uri], clients[uri] = nil, nil
+      bufs[uri], clients[uri], last[uri], pending[uri] = nil, nil, nil, nil
+      if client and not client:is_stopped() then
+        client:notify('textDocument/didClose', { textDocument = { uri = uri } })
+      end
     end,
   })
-  subscribe(uri)
+  if client then
+    client:notify('textDocument/didOpen', { textDocument = { uri = uri, languageId = '', version = 1, text = '' } })
+  end
 end
 
-function M.update(uri, html)
+local function draw(uri, out)
   local buf = bufs[uri]
   if not (buf and vim.api.nvim_buf_is_valid(buf)) then
     return
   end
-  local out = render(html)
   set_lines(buf, out.lines)
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   for _, hl in ipairs(out.hls) do
@@ -220,32 +209,94 @@ function M.update(uri, html)
   end
 end
 
--- The server re-runs subscribed scripts on every change, so pause them while editing.
-local function pause()
-  vim.iter(vim.tbl_keys(subscribed)):each(unsubscribe)
+-- The server re-runs scripts on every change; `run_scripts` decides when results are shown.
+local function ready()
+  if require('daml').config.run_scripts == 'save' then
+    return not vim.iter(vim.api.nvim_list_bufs()):any(function(b)
+      return vim.bo[b].filetype == 'daml' and vim.bo[b].modified
+    end)
+  end
+  return not vim.api.nvim_get_mode().mode:match('^[iR]')
 end
-local function resume()
-  vim.iter(vim.tbl_keys(bufs)):each(subscribe)
+
+local function present(uri, out)
+  if ready() then
+    pending[uri] = nil
+    draw(uri, out)
+  else
+    pending[uri] = out
+  end
 end
-local function run_on(mode)
-  return require('daml').config.run_scripts == mode
+
+local function flush()
+  for uri, out in pairs(pending) do
+    pending[uri] = nil
+    draw(uri, out)
+  end
+end
+
+function M.update(uri, html)
+  last[uri] = render(html)
+  present(uri, last[uri])
+end
+
+-- Shown above the last result, e.g. when the script's file no longer compiles.
+function M.note(uri, html)
+  local text = vim.trim(decode(html:gsub('<[^>]+>', ''):gsub('%s+', ' ')))
+  local out = { lines = {}, hls = {} }
+  if text ~= '' then
+    add(out, text, { { 0, #text, 'DiagnosticError' } })
+    add(out, '')
+  end
+  local prev = last[uri] or { lines = {}, hls = {} }
+  for _, line in ipairs(prev.lines) do
+    add(out, line)
+  end
+  local offset = #out.lines - #prev.lines
+  for _, hl in ipairs(prev.hls) do
+    table.insert(out.hls, { hl[1] + offset, hl[2], hl[3], hl[4], hl[5] })
+  end
+  present(uri, out)
+end
+
+-- Opens the results of the script whose top-level declaration contains the cursor.
+function M.open_at_cursor()
+  local bufnr = vim.api.nvim_get_current_buf()
+  local name
+  if pcall(function() vim.treesitter.get_parser(bufnr):parse() end) then
+    local node = vim.treesitter.get_node({ bufnr = bufnr })
+    while node and node:parent() and node:parent():type() ~= 'declarations' do
+      node = node:parent()
+    end
+    local name_node = node and node:field('name')[1]
+    name = name_node and vim.treesitter.get_node_text(name_node, bufnr)
+  end
+  for _, item in ipairs(vim.lsp.codelens.get({ bufnr = bufnr })) do
+    local cmd = item.lens.command
+    if name and cmd and cmd.command == 'daml.showResource' and cmd.arguments[1] == 'Script: ' .. name then
+      return M.show(cmd.arguments[1], cmd.arguments[2], item.client_id)
+    end
+  end
+  vim.notify('daml.nvim: no Daml script at the cursor', vim.log.levels.WARN)
 end
 
 local group = vim.api.nvim_create_augroup('daml.results', {})
-local function on(event, callback)
-  vim.api.nvim_create_autocmd(event, { group = group, pattern = '*.daml', callback = callback })
-end
-on('TextChangedI', pause)
-on('TextChanged', function()
-  if run_on('save') then
-    pause()
-  end
-end)
-on('InsertLeave', function()
-  if run_on('change') then
-    resume()
-  end
-end)
-on('BufWritePost', resume)
+vim.api.nvim_create_autocmd('InsertLeave', {
+  group = group,
+  callback = function()
+    if require('daml').config.run_scripts == 'change' then
+      flush()
+    end
+  end,
+})
+vim.api.nvim_create_autocmd('BufWritePost', {
+  group = group,
+  pattern = '*.daml',
+  callback = function()
+    if ready() then
+      flush()
+    end
+  end,
+})
 
 return M
