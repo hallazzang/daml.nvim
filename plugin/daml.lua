@@ -6,7 +6,7 @@ vim.api.nvim_create_autocmd('User', {
     require('nvim-treesitter.parsers').daml = {
       install_info = {
         url = 'https://github.com/hallazzang/tree-sitter-daml',
-        revision = 'v0.1.0',
+        revision = 'v0.1.1',
         queries = 'queries',
       },
     }
