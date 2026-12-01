@@ -1,6 +1,5 @@
 vim.filetype.add({ extension = { daml = 'daml' } })
 
--- Register the Daml parser with nvim-treesitter, so `:TSInstall daml` installs it.
 vim.api.nvim_create_autocmd('User', {
   pattern = 'TSUpdate',
   callback = function()
