@@ -25,10 +25,14 @@ vim.lsp.enable('daml')
 
 If the server exits with `Attempted to create a SubIde before initialization!`, run `dpm build --all` once.
 
+Scripts get a "Script results" code lens. Run it with `grx` to open the results (active contracts and
+transactions) in a split that updates as you edit (see `run_scripts`). `q` closes it.
+
 ## Options
 
 ```lua
 require('daml').setup({
   indent = true, -- auto-indentation
+  run_scripts = 'change', -- re-run script results on changes (outside insert mode), or 'save'
 })
 ```

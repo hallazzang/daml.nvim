@@ -1,6 +1,6 @@
 local M = {}
 
-M.config = { indent = true }
+M.config = { indent = true, run_scripts = 'change' }
 
 function M.setup(opts)
   M.config = vim.tbl_deep_extend('force', M.config, opts or {})
