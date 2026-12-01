@@ -1,5 +1,15 @@
 vim.filetype.add({ extension = { daml = 'daml' } })
 
-vim.api.nvim_create_user_command('DamlInstall', function()
-  require('daml').install()
-end, { desc = 'Build the Daml tree-sitter parser' })
+-- Register the Daml parser with nvim-treesitter, so `:TSInstall daml` installs it.
+vim.api.nvim_create_autocmd('User', {
+  pattern = 'TSUpdate',
+  callback = function()
+    require('nvim-treesitter.parsers').daml = {
+      install_info = {
+        url = 'https://github.com/hallazzang/tree-sitter-daml',
+        revision = 'v0.1.0',
+        queries = 'queries',
+      },
+    }
+  end,
+})

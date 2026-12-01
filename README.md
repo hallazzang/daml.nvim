@@ -7,7 +7,8 @@ Minimal [Daml](https://github.com/digital-asset/daml) support for Neovim 0.12+:
 
 ## Install
 
-Requires `git` and a C compiler (`cc`, or set `$CC`).
+Requires [nvim-treesitter](https://github.com/nvim-treesitter/nvim-treesitter) (`main` branch) and its
+requirements.
 
 With `vim.pack`:
 
@@ -18,9 +19,8 @@ vim.pack.add({ 'https://github.com/hallazzang/daml.nvim' })
 With [lazy.nvim](https://github.com/folke/lazy.nvim):
 
 ```lua
-{ 'hallazzang/daml.nvim', build = ':DamlInstall' }
+{ 'hallazzang/daml.nvim' }
 ```
 
-Then run `:DamlInstall` once, and again after updating the plugin. It fetches the pinned
-tree-sitter-daml revision, compiles it into `parser/daml.so` inside the plugin directory, and copies
-its queries into `queries/daml/`.
+Then install the parser with `:TSInstall daml`. After updating this plugin, run `:TSUpdate` to get the
+tree-sitter-daml version it pins.
