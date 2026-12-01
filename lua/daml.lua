@@ -2,7 +2,7 @@ local M = {}
 
 -- The tree-sitter-daml revision this plugin is tested with.
 M.url = 'https://github.com/hallazzang/tree-sitter-daml'
-M.rev = '4a8755a45713e3cffea57d07d6affa448060d4c7'
+M.rev = 'fbc465962444b23a4c690f995218fd41fd7e51d0'
 
 -- Plugin root: <root>/lua/daml.lua
 local root = vim.fs.dirname(vim.fs.dirname(debug.getinfo(1, 'S').source:sub(2)))
