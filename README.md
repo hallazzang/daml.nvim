@@ -8,9 +8,23 @@ server config.
 
 Requires [nvim-treesitter](https://github.com/nvim-treesitter/nvim-treesitter) (`main` branch).
 
+With `vim.pack`:
+
 ```lua
 vim.pack.add({ 'https://github.com/hallazzang/daml.nvim' })
 ```
+
+With [lazy.nvim](https://github.com/folke/lazy.nvim):
+
+```lua
+{
+  'hallazzang/daml.nvim',
+  dependencies = { { 'nvim-treesitter/nvim-treesitter', branch = 'main' } },
+  opts = {}, -- see Options
+}
+```
+
+Don't lazy-load it with `ft = 'daml'`: the plugin itself detects the `daml` filetype.
 
 Run `:TSInstall daml` once, and `:TSUpdate` after updating. Don't add `daml` to nvim-treesitter's
 `install()` in `init.lua`: it runs before this plugin registers the parser.
